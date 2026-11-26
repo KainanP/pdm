@@ -1411,6 +1411,46 @@ def test_export_pylock_optional_version(project, pdm, source, version):
     assert candidate.version == version
 
 
+def test_export_pylock_wheel_urls_with_query(project, pdm):
+    """Wheel URLs with a query string must still be exported as wheels."""
+    base = "https://pkg.example.com/packages/certifi-2025.1.31"
+    lock_path = project.root / "pdm.lock"
+    lock_path.write_text(
+        f"""\
+[metadata]
+groups = ["default"]
+strategy = ["inherit_metadata", "static_urls"]
+lock_version = "4.5.1"
+content_hash = "sha256:{"0" * 64}"
+
+[[metadata.targets]]
+requires_python = ">=3.10"
+
+[[package]]
+name = "certifi"
+version = "2025.1.31"
+requires-python = ">=3.6"
+summary = "Python package for providing Mozilla's CA Bundle."
+groups = ["default"]
+files = [
+    {{url = "{base}.tar.gz?download=1", hash = "sha256:{"1" * 64}"}},
+    {{url = "{base}-py3-none-any.whl?download=1", hash = "sha256:{"2" * 64}"}},
+    {{url = "{base}-py3-none-manylinux1_x86_64.whl?token=abc", hash = "sha256:{"3" * 64}"}},
+]
+""",
+        encoding="utf-8",
+    )
+
+    result = pdm(["export", "-f", "pylock", "-L", str(lock_path)], obj=project, strict=True)
+
+    package = tomllib.loads(result.stdout)["packages"][0]
+    assert package["sdist"] == {"url": f"{base}.tar.gz?download=1", "hashes": {"sha256": "1" * 64}}
+    assert package["wheels"] == [
+        {"url": f"{base}-py3-none-any.whl?download=1", "hashes": {"sha256": "2" * 64}},
+        {"url": f"{base}-py3-none-manylinux1_x86_64.whl?token=abc", "hashes": {"sha256": "3" * 64}},
+    ]
+
+
 @pytest.mark.parametrize("source", ["url", "path"])
 @pytest.mark.parametrize("output_format", ["requirements", "pylock"])
 def test_export_pylock_archive_hashes(project, pdm, source, output_format):

@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any
 
 import tomlkit
 from dep_logic.markers import AnyMarker, BaseMarker, MarkerUnion, parse_marker
+from unearth import Link
 
 from pdm.exceptions import ProjectError
 from pdm.formats.base import make_array, make_inline_table
@@ -14,9 +15,17 @@ from pdm.project.lockfile import FLAG_INHERIT_METADATA
 from pdm.utils import cd, normalize_name
 
 if TYPE_CHECKING:
+    from pdm._types import FileHash
     from pdm.models.markers import Marker
     from pdm.models.repositories.lock import LockedRepository, Package
     from pdm.project import Project
+
+
+def _is_wheel(hash_item: FileHash) -> bool:
+    # Check the parsed URL path, since a URL may end with a query string
+    if "file" in hash_item:
+        return hash_item["file"].endswith(".whl")
+    return "url" in hash_item and Link(hash_item["url"]).is_wheel
 
 
 def _group_sort_key(group: str) -> tuple[bool, str]:
@@ -70,7 +79,7 @@ class PyLockConverter:
             wheels: list[dict[str, Any]] = tomlkit.array().multiline(True)
             for hash_item in candidate.hashes:
                 hash_type, hash_value = hash_item["hash"].split(":", 1)
-                if hash_item.get("file", "").endswith(".whl") or hash_item.get("url", "").endswith(".whl"):
+                if _is_wheel(hash_item):
                     wheel: dict[str, Any] = {}
                     if "file" in hash_item:
                         wheel["name"] = hash_item["file"]
